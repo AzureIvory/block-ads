@@ -83,6 +83,9 @@ GUI 新增规则和从日志加入的白名单都保存在 `user_rules.json`，�
 
 
 ## 编译
+
+GitHub Actions 的 Windows AMD64 发布包使用 [go-legacy-win7](https://github.com/thongtech/go-legacy-win7/releases) 和 MSYS2 的 MINGW64 GCC 构建。自行编译 Windows 7 兼容版本时，运行下面的 `build.bat` 前，将这两个工具链的 `bin` 目录放到 `PATH` 前面，并在同一命令行执行 `set GOTOOLCHAIN=local`。MINGW64 使用 Windows 7 自带的 MSVCRT。
+
 ### 核心拦截程序（block-ads.exe）
 > build.bat
 

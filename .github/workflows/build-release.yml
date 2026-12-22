@@ -23,14 +23,35 @@ jobs:
       GOARCH: amd64
       CGO_ENABLED: '1'
       GOFLAGS: -mod=readonly
+      GOTOOLCHAIN: local
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      # ETW and the UI need cgo. MINGW64 links against the MSVCRT shipped with Windows 7.
+      - uses: msys2/setup-msys2@v2
+        id: msys2
         with:
-          go-version-file: go.mod
-          cache-dependency-path: |
-            go.sum
-            block-ads-ui/go.sum
+          msystem: MINGW64
+          install: mingw-w64-x86_64-gcc mingw-w64-x86_64-binutils
+
+      - name: Set up Windows 7 build toolchains
+        env:
+          MSYS2_LOCATION: ${{ steps.msys2.outputs.msys2-location }}
+          LEGACY_GO_VERSION: '1.26.11-1'
+          LEGACY_GO_SHA256: 'ed190da5a98fc72722c71049e3adbc6c7057130761285f96381757e132bba1e1'
+        run: |
+          $file = "go-legacy-win7-${env:LEGACY_GO_VERSION}.windows_amd64.zip"
+          $archive = Join-Path $env:RUNNER_TEMP $file
+          $url = "https://github.com/thongtech/go-legacy-win7/releases/download/v$env:LEGACY_GO_VERSION/$file"
+          Invoke-WebRequest -Uri $url -OutFile $archive
+          if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne $env:LEGACY_GO_SHA256) {
+            throw 'Go toolchain checksum mismatch'
+          }
+          Expand-Archive -LiteralPath $archive -DestinationPath $env:RUNNER_TEMP
+          $goBin = Join-Path $env:RUNNER_TEMP 'go-legacy-win7/bin'
+          $mingwBin = Join-Path $env:MSYS2_LOCATION 'mingw64/bin'
+          & (Join-Path $goBin 'go.exe') version
+          if ($LASTEXITCODE -ne 0) { throw 'Failed to start Windows 7 Go toolchain' }
+          @($goBin, $mingwBin) >> $env:GITHUB_PATH
 
       - name: Test core
         run: go test ./...
@@ -55,6 +76,17 @@ jobs:
               if ($LASTEXITCODE -ne 0) { throw "Build failed: $($target.Name)" }
             } finally {
               Pop-Location
+            }
+          }
+
+      - name: Check executables for Universal CRT dependencies
+        run: |
+          $output = Join-Path $env:RUNNER_TEMP 'block-ads-release'
+          foreach ($exe in Get-ChildItem -LiteralPath $output -Filter '*.exe' -File) {
+            $imports = objdump -p $exe.FullName
+            if ($LASTEXITCODE -ne 0) { throw "Could not inspect imports: $($exe.Name)" }
+            if ($imports -match '^\s*DLL Name:\s*(api-ms-win-crt-\S+|ucrtbase\.dll)\s*$') {
+              throw "Unexpected Universal CRT dependency: $($exe.Name)"
             }
           }
 
